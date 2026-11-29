@@ -118,8 +118,8 @@ class ProductController extends Controller
 
             // Check stock quantity
             if ($tcposItem->isStockRuleCorrect()) {
-                // Check if local database has update sync_action for the product to avoid update for nothing
-                if ($tcposItem->needToUpdate()) {
+                // Check if local database has update sync_action (or product is currently draft)
+                if ($tcposItem->needToUpdate() || data_get($match->data, 'status') === 'draft') {
                     // Update it
                     $data = $this->dataForWoo($tcposItem, $match);
                     //Product::update($match->_wooId, $data);
@@ -131,8 +131,13 @@ class ProductController extends Controller
                     $count_product_untouched += 1;
                 }
             } else {
-                // Delete it
-                //Product::delete($match->_wooId);
+                if (data_get($match->data, 'status') === 'draft') {
+                    $count_product_untouched += 1;
+
+                    continue;
+                }
+
+                // Set to draft
                 SyncProductDelete::dispatch($match->_wooId);
                 $count_product_delete += 1;
 
@@ -149,8 +154,11 @@ class ProductController extends Controller
             $match = $tcposByCode->get($wooItem->_tcposCode);
 
             if (empty($match)) {
-                // Delete it
-                //Product::delete($match->_wooId);
+                if (data_get($wooItem->data, 'status') === 'draft') {
+                    continue;
+                }
+
+                // Set to draft
                 SyncProductDelete::dispatch($wooItem->_wooId);
                 $count_product_delete += 1;
 
@@ -237,6 +245,7 @@ class ProductController extends Controller
         $data = [
             'name' => $tcposProduct->name,
             'description' => $tcposProduct->description,
+            'status' => 'publish',
             'sku' => (string) $tcposProduct->_tcposCode,
             'weight' => $tcposProduct->weight,
             'price' => (string) data_get($tcposProduct->pricesRelations, '2.price'),

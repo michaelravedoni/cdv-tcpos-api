@@ -45,8 +45,9 @@ class CheckWoo extends Command
         // Get tcposProductImages
         $tcposProductImages = ProductImage::select(['id', '_tcpos_product_id', 'hash'])->get();
 
-        // Get wooProducts
-        $wooProducts = Woo::all();
+        // Get wooProducts (ignore drafts)
+        $wooProducts = Woo::where('resource', 'product')->get()
+            ->reject(fn ($wooProduct) => data_get($wooProduct, 'data.status') === 'draft');
         $wooProducts = $wooProducts->map(function ($wooProduct) {
             $tcposId = $wooProduct->_tcposId ?? AppHelper::getMetadataValueFromKey(data_get($wooProduct, 'data.meta_data'), config('cdv.wc_meta_tcpos_id'));
             return [

@@ -109,7 +109,12 @@ class ViewController extends Controller
                 'products_count' => Product::count(),
                 'products_pending_update' => Product::where('sync_action', 'update')->count(),
                 'customers_with_card' => Woo::where('resource', 'customer')->count(),
-                'woo_products_count' => Woo::where('resource', 'product')->count(),
+                'woo_products_count' => Woo::where('resource', 'product')
+                    ->where(function ($query) {
+                        $query->where('data->status', 'publish')
+                            ->orWhereNull('data->status');
+                    })
+                    ->count(),
                 'category_counts' => Product::select('category', DB::raw('count(*) as total'))
                     ->groupBy('category')
                     ->pluck('total', 'category'),

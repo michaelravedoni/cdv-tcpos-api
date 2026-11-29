@@ -39,9 +39,9 @@ class SyncProductDelete implements ShouldQueue
      */
     public function handle(): void
     {
-        // https://codexshaper.github.io/docs/laravel-woocommerce/#delete-product
-        Product::delete($this->id, ['force' => false]);
+        // Set product to draft instead of trashing so SKU stays tracked in Woo import and order links remain intact
+        Product::update($this->id, ['status' => 'draft']);
 
-        activity()->withProperties(['group' => 'sync', 'level' => 'warning', 'resource' => 'products'])->log('Product deleted from Woocommerce | WooId:'.$this->id);
+        activity()->withProperties(['group' => 'sync', 'level' => 'warning', 'resource' => 'products'])->log('Product set to draft in Woocommerce | WooId:'.$this->id);
     }
 }

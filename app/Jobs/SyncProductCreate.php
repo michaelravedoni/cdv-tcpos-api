@@ -41,9 +41,41 @@ class SyncProductCreate implements ShouldQueue
      */
     public function handle(): void
     {
-        // https://codexshaper.github.io/docs/laravel-woocommerce/#create-product
-        Product::create($this->data);
+        $sku = $this->data['sku'] ?? null;
 
-        activity()->withProperties(['group' => 'sync', 'level' => 'warning', 'resource' => 'products'])->log('Product created in Woocommerce');
+        try {
+            // https://codexshaper.github.io/docs/laravel-woocommerce/#create-product
+            Product::create($this->data);
+
+            activity()->withProperties(['group' => 'sync', 'level' => 'warning', 'resource' => 'products'])->log('Product created in Woocommerce');
+        } catch (\Throwable $e) {
+            if (! $sku || ! str_contains($e->getMessage(), 'woocommerce_rest_product_not_created')) {
+                throw $e;
+            }
+
+            $existing = $this->findExistingProductBySku((string) $sku);
+            if (! $existing) {
+                throw $e;
+            }
+
+            Product::update($existing->id, array_merge($this->data, ['status' => 'publish']));
+
+            activity()->withProperties(['group' => 'sync', 'level' => 'warning', 'resource' => 'products'])->log('Product restored and updated in Woocommerce | WooId:'.$existing->id.' SKU:'.$sku);
+        }
+    }
+
+    /**
+     * Find an existing WooCommerce product by SKU, including trashed products.
+     */
+    protected function findExistingProductBySku(string $sku): ?object
+    {
+        $matches = Product::all(['sku' => $sku]);
+        if ($matches->isNotEmpty()) {
+            return $matches->first();
+        }
+
+        $trashed = Product::all(['sku' => $sku, 'status' => 'trash']);
+
+        return $trashed->isNotEmpty() ? $trashed->first() : null;
     }
 }

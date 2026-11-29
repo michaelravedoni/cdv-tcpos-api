@@ -3,13 +3,13 @@
 use App\Jobs\SyncProductDelete;
 use Codexshaper\WooCommerce\Facades\Product;
 
-it('deletes a product from woocommerce', function () {
+it('sets a product to draft in woocommerce', function () {
     $id = 10;
 
-    Product::shouldReceive('delete')
+    Product::shouldReceive('update')
         ->once()
-        ->with($id, ['force' => false])
-        ->andReturn((object) ['id' => $id]);
+        ->with($id, ['status' => 'draft'])
+        ->andReturn((object) ['id' => $id, 'status' => 'draft']);
 
     (new SyncProductDelete($id))->handle();
 });
