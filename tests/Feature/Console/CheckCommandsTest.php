@@ -60,6 +60,29 @@ it('does not alert for recent orders younger than 60 minutes', function () {
     Mail::assertNotSent(OrderProblemCheck::class);
 });
 
+it('does not alert for on-hold orders awaiting payment', function () {
+    Mail::fake();
+    Cache::forget('order_problem_check_sent_at');
+
+    $order = (object) [
+        'id' => 3,
+        'status' => 'on-hold',
+        'date_created' => now()->subDays(2)->toIso8601String(),
+        'meta_data' => [
+            [
+                'key' => config('cdv.wc_meta_tcpos_order_id'),
+                'value' => '',
+            ],
+        ],
+    ];
+
+    Order::shouldReceive('all')->once()->andReturn(collect([$order]));
+
+    $this->artisan('check')->assertExitCode(0);
+
+    Mail::assertNotSent(OrderProblemCheck::class);
+});
+
 it('does not send email if throttled', function () {
     Mail::fake();
     Cache::put('order_problem_check_sent_at', now(), now()->addHours(4));

@@ -66,7 +66,7 @@
                             @php
                                 $tcposOrderId = App\Utilities\AppHelper::getMetadataValueFromKey($order->meta_data ?? [], config('cdv.wc_meta_tcpos_order_id'));
                                 $customerName = trim(data_get($order, 'billing.first_name') . ' ' . data_get($order, 'billing.last_name'));
-                                $isProblem = empty($tcposOrderId) && in_array($order->status, ['processing', 'on-hold']) && \Carbon\Carbon::parse($order->date_created) < \Carbon\Carbon::now()->addMinutes(60);
+                                $isProblem = empty($tcposOrderId) && $order->status === 'processing' && \Carbon\Carbon::parse($order->date_created)->lt(\Carbon\Carbon::now()->subMinutes(60));
                             @endphp
                             <tr>
                                 <td class="mono">
@@ -89,6 +89,8 @@
                                         <span class="badge badge-success">Synchronisée</span>
                                     @elseif ($isProblem)
                                         <span class="badge badge-danger">Problème synchro</span>
+                                    @elseif ($order->status === 'on-hold')
+                                        <span class="badge badge-neutral">En attente paiement</span>
                                     @else
                                         <span class="badge badge-warning">Non transmise</span>
                                     @endif

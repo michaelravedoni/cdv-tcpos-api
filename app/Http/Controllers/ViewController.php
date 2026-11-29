@@ -66,8 +66,22 @@ class ViewController extends Controller
 
         $nextRunFor = function (string $needle) use ($scheduled) {
             $event = $scheduled->first(fn ($item) => Str::contains((string) $item->command, $needle));
+            if (! $event) {
+                return null;
+            }
 
-            return $event ? $event->nextRunDate()->setTimezone('Europe/Zurich') : null;
+            $cron = new \Cron\CronExpression($event->expression);
+            $cursor = now('Europe/Zurich');
+
+            for ($i = 0; $i < 48; $i++) {
+                $next = \Carbon\Carbon::instance($cron->getNextRunDate($cursor, 0, false, 'Europe/Zurich'));
+                if ($next->format('H:i') >= '06:00' && $next->format('H:i') <= '20:00') {
+                    return $next;
+                }
+                $cursor = $next;
+            }
+
+            return $event->nextRunDate()->setTimezone('Europe/Zurich');
         };
 
         $scheduledTcpos = $nextRunFor('import:tcpos');

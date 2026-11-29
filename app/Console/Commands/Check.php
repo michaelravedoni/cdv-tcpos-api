@@ -50,7 +50,7 @@ class Check extends Command
         $orders = Order::all(['per_page' => 5, 'page' => 1]);
         foreach ($orders as $order) {
             $tcposOrderId = AppHelper::getMetadataValueFromKey($order->meta_data, config('cdv.wc_meta_tcpos_order_id'));
-            if (empty($tcposOrderId) && in_array($order->status, ['processing', 'on-hold']) && Carbon::parse($order->date_created)->lt(Carbon::now()->subMinutes(60))) {
+            if (empty($tcposOrderId) && $order->status === 'processing' && Carbon::parse($order->date_created)->lt(Carbon::now()->subMinutes(60))) {
                 $problematicOrders[] = $order->id;
                 $lastError = Activity::query()
                     ->where('properties->resource', 'orders')
