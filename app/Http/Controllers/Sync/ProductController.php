@@ -11,6 +11,7 @@ use App\Models\ProductImage as TcposProductImage;
 use App\Models\Woo;
 use Codexshaper\WooCommerce\Facades\Product;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Support\Facades\DB;
 
 class ProductController extends Controller
 {
@@ -48,17 +49,20 @@ class ProductController extends Controller
      */
     public function importWooProducts(): JsonResponse
     {
-        $wooResourcesDeleted = Woo::where('resource', 'product')->delete();
         $wooResources = $this->getWooProducts();
 
-        foreach ($wooResources as $item) {
-            $product = new Woo;
-            $product->resource = 'product';
-            $product->_wooId = $item->id;
-            $product->_tcposCode = $item->sku;
-            $product->data = $item;
-            $product->save();
-        }
+        DB::transaction(function () use ($wooResources) {
+            Woo::where('resource', 'product')->delete();
+
+            foreach ($wooResources as $item) {
+                $product = new Woo;
+                $product->resource = 'product';
+                $product->_wooId = $item->id;
+                $product->_tcposCode = $item->sku;
+                $product->data = $item;
+                $product->save();
+            }
+        });
 
         return response()->json([
             'message' => 'Done',

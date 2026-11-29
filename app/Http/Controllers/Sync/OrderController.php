@@ -19,9 +19,20 @@ class OrderController extends Controller
      */
     public function getWooOrders()
     {
-        $orders = Order::all(['status' => 'processing', 'per_page' => 100, 'page' => 1]);
+        $allOrders = collect();
+        $perPage = 100;
+        $page = 1;
 
-        return $orders;
+        do {
+            $batch = Order::all(['status' => 'processing', 'per_page' => $perPage, 'page' => $page]);
+            if ($batch->isEmpty()) {
+                break;
+            }
+            $allOrders = $allOrders->merge($batch);
+            $page++;
+        } while ($batch->count() === $perPage);
+
+        return $allOrders;
     }
 
     /**
@@ -37,28 +48,33 @@ class OrderController extends Controller
         $orders = [];
 
         foreach ($wooOrders as $wooOrder) {
+            try {
+                $keyWooOrderIdMetaData = array_search(config('cdv.wc_meta_tcpos_order_id'), array_column($wooOrder->meta_data, 'key'));
+                $valueWooOrderIdMetaData = data_get($wooOrder->meta_data, $keyWooOrderIdMetaData.'.value');
 
-            $keyWooOrderIdMetaData = array_search(config('cdv.wc_meta_tcpos_order_id'), array_column($wooOrder->meta_data, 'key'));
-            $valueWooOrderIdMetaData = data_get($wooOrder->meta_data, $keyWooOrderIdMetaData.'.value');
-
-            // - Order is in progress
-            // - Has not been already synchronized (meta_tcposOrderId to null)
-            // - Does not use voucher (bon cadeau) in the process (tcpos does not support voucher usage in order)
-            if (empty($valueWooOrderIdMetaData) && ! $this->doesOrderUseVoucher($wooOrder)) {
-                // Create order in TCPOS
-                $this->createTcposOrder($wooOrder, 'default');
-                $count_order_create += 1;
-            }
-            // - Order is in progress
-            // - Has not been already synchronized (meta_tcposOrderId to null)
-            // - Does use voucher (bon cadeau) in the process
-            elseif (empty($valueWooOrderIdMetaData) && $this->doesOrderUseVoucher($wooOrder)) {
-                // Create order in TCPOS with voucher type
-                $this->createTcposOrder($wooOrder, 'voucher');
-                $count_order_manual += 1;
-            } else {
-                // Nothing
-                $count_order_untouched += 1;
+                // - Order is in progress
+                // - Has not been already synchronized (meta_tcposOrderId to null)
+                // - Does not use voucher (bon cadeau) in the process (tcpos does not support voucher usage in order)
+                if (empty($valueWooOrderIdMetaData) && ! $this->doesOrderUseVoucher($wooOrder)) {
+                    // Create order in TCPOS
+                    $this->createTcposOrder($wooOrder, 'default');
+                    $count_order_create += 1;
+                }
+                // - Order is in progress
+                // - Has not been already synchronized (meta_tcposOrderId to null)
+                // - Does use voucher (bon cadeau) in the process
+                elseif (empty($valueWooOrderIdMetaData) && $this->doesOrderUseVoucher($wooOrder)) {
+                    // Create order in TCPOS with voucher type
+                    $this->createTcposOrder($wooOrder, 'voucher');
+                    $count_order_manual += 1;
+                } else {
+                    // Nothing
+                    $count_order_untouched += 1;
+                }
+            } catch (\Throwable $e) {
+                $message = 'Error syncing order #'.$wooOrder->id.': '.$e->getMessage();
+                Log::error($message);
+                activity()->withProperties(['group' => 'sync', 'level' => 'error', 'resource' => 'orders'])->log($message);
             }
         }
 
@@ -262,7 +278,7 @@ class OrderController extends Controller
 
         $requestOrderData = [
             'data' => [
-                'date' => now()->addHour(2)->toDateTimeLocalString(),
+                'date' => now('Europe/Zurich')->toDateTimeLocalString(),
                 'customerId' => $this->getTcposCustomerId($wooOrder),
                 'shopId' => config('cdv.default_shop_id'),
                 'orderType' => config('cdv.default_order_type'),
@@ -273,12 +289,12 @@ class OrderController extends Controller
         ];
 
         // Générer un token pour TCPOS
-        $requestToken = Http::get(config('cdv.tcpos.api_wond_url').'/login?user='.config('cdv.tcpos.api_wond_user').'&password='.config('cdv.tcpos.api_wond_password'));
+        $requestToken = Http::timeout(15)->get(config('cdv.tcpos.api_wond_url').'/login?user='.config('cdv.tcpos.api_wond_user').'&password='.config('cdv.tcpos.api_wond_password'));
         $token = data_get($requestToken->json(), 'login.customerProperties.token', false);
 
         // S'il y a a un token: créer la commande dans TCPOS
         if ($token) {
-            $requestOrder = Http::get(config('cdv.tcpos.api_wond_url').'/createOrder?token='.urlencode($token).'&data='.urlencode(json_encode($requestOrderData)));
+            $requestOrder = Http::timeout(15)->get(config('cdv.tcpos.api_wond_url').'/createOrder?token='.urlencode($token).'&data='.urlencode(json_encode($requestOrderData)));
             $dataOrder = $requestOrder->json();
             $dataOrderResponse = data_get($dataOrder, 'createOrder.result');
 
@@ -311,7 +327,7 @@ class OrderController extends Controller
                 $requestOrderConfirmData['payments'] = json_encode($this->createPaymentTcposData($wooOrder, $tcposTotal));
             }
 
-            $requestOrderConfirm = Http::get(config('cdv.tcpos.api_wond_url').'/confirmOrder', $requestOrderConfirmData);
+            $requestOrderConfirm = Http::timeout(15)->get(config('cdv.tcpos.api_wond_url').'/confirmOrder', $requestOrderConfirmData);
             $dataOrderConfirm = $requestOrderConfirm->json();
             $dataOrderConfirmResponse = data_get($dataOrderConfirm, 'confirmOrder.result');
 
