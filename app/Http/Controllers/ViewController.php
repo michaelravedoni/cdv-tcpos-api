@@ -32,14 +32,14 @@ class ViewController extends Controller
         }
 
         $activitiesLimit = (int) $request->input('limit', 100);
-        $activitiesLimit = in_array($activitiesLimit, [50, 100, 250], true) ? $activitiesLimit : 100;
+        $activitiesLimit = in_array($activitiesLimit, [50, 100, 250, 500, 1000], true) ? $activitiesLimit : 100;
         $resourceFilter = $request->input('resource', 'all');
         $levelFilter = $request->input('level', $request->boolean('show-info') ? 'info' : 'default');
 
         // Read recent rows by primary key (id DESC) to avoid full-table JSON scans on large activity_log tables
         $recentActivities = Activity::query()
             ->orderByDesc('id')
-            ->limit(1000)
+            ->limit(max(1000, $activitiesLimit * 2))
             ->get();
 
         $activities = $recentActivities

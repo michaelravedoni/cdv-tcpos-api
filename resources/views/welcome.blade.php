@@ -176,6 +176,8 @@
                     <option value="50" {{ $activitiesLimit === 50 ? 'selected' : '' }}>50 lignes</option>
                     <option value="100" {{ $activitiesLimit === 100 ? 'selected' : '' }}>100 lignes</option>
                     <option value="250" {{ $activitiesLimit === 250 ? 'selected' : '' }}>250 lignes</option>
+                    <option value="500" {{ $activitiesLimit === 500 ? 'selected' : '' }}>500 lignes</option>
+                    <option value="1000" {{ $activitiesLimit === 1000 ? 'selected' : '' }}>1000 lignes</option>
                 </select>
             </form>
         </div>
