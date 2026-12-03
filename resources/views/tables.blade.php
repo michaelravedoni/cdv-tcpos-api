@@ -64,7 +64,13 @@
                     <tbody>
                         @forelse ($orders as $order)
                             @php
-                                $tcposOrderId = App\Utilities\AppHelper::getMetadataValueFromKey($order->meta_data ?? [], config('cdv.wc_meta_tcpos_order_id'));
+                                $meta = $order->meta_data ?? [];
+                                $tcposOrderId = App\Utilities\AppHelper::getMetadataValueFromKey($meta, config('cdv.wc_meta_tcpos_order_id'));
+                                $fundsUsed = App\Utilities\AppHelper::getMetadataValueFromKey($meta, config('cdv.wc_meta_funds_used'));
+                                $roundingAdjustment = App\Utilities\AppHelper::getMetadataValueFromKey($meta, 'tcpos_rounding_adjustment');
+                                $couponCodes = array_values(array_filter(array_map(fn ($c) => data_get($c, 'code'), $order->coupon_lines ?? [])));
+                                $paymentMethod = data_get($order, 'payment_method');
+                                $lastOrderLog = $orderLogsByOrderId[(int) $order->id] ?? null;
                                 $customerName = trim(data_get($order, 'billing.first_name') . ' ' . data_get($order, 'billing.last_name'));
                                 $isProblem = empty($tcposOrderId) && $order->status === 'processing' && \Carbon\Carbon::parse($order->date_created)->lt(\Carbon\Carbon::now()->subMinutes(60));
                                 $usesVoucher = \App\Http\Controllers\Sync\OrderController::orderUsesVoucher($order);
@@ -86,18 +92,42 @@
                                     {{ \Carbon\Carbon::parse($order->date_created)->locale('fr_ch')->isoFormat('L LT') }}
                                 </td>
                                 <td>
-                                    @if ($tcposOrderId)
-                                        <span class="badge badge-success">Synchronisée</span>
-                                        @if ($usesVoucher)
-                                            <div style="font-size:11px;color:var(--text-muted);margin-top:4px;">Bon cadeau : à encaisser en caisse</div>
+                                    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+                                        <div>
+                                            @if ($tcposOrderId)
+                                                <span class="badge badge-success">Synchronisée</span>
+                                                @if ($usesVoucher)
+                                                    <div style="font-size:11px;color:var(--text-muted);margin-top:4px;">Bon cadeau : à encaisser en caisse</div>
+                                                @endif
+                                            @elseif ($isProblem)
+                                                <span class="badge badge-danger">Problème synchro</span>
+                                            @elseif ($order->status === 'on-hold')
+                                                <span class="badge badge-neutral">En attente paiement</span>
+                                            @else
+                                                <span class="badge badge-warning">Non transmise</span>
+                                            @endif
+                                        </div>
+                                        <button type="button" class="btn btn-sm" data-order-toggle="{{ $order->id }}" aria-expanded="false" title="Afficher les détails" style="padding:2px 7px;line-height:1.2;">▸</button>
+                                    </div>
+                                </td>
+                            </tr>
+                            <tr id="order-debug-{{ $order->id }}" hidden>
+                                <td colspan="7" style="background:rgba(0,0,0,0.02);padding:8px 14px;font-size:12px;color:var(--text-muted);border-top:0;">
+                                    <div style="display:flex;flex-wrap:wrap;gap:6px 16px;align-items:baseline;">
+                                        <span><strong>Paiement :</strong> <span class="mono">{{ $paymentMethod ?: '—' }}</span></span>
+                                        @if (! empty($fundsUsed) && (float) $fundsUsed > 0)
+                                            <span><strong>Carte client :</strong> <span class="mono">{{ number_format((float) $fundsUsed, 2) }} {{ $order->currency ?? 'CHF' }}</span></span>
                                         @endif
-                                    @elseif ($isProblem)
-                                        <span class="badge badge-danger">Problème synchro</span>
-                                    @elseif ($order->status === 'on-hold')
-                                        <span class="badge badge-neutral">En attente paiement</span>
-                                    @else
-                                        <span class="badge badge-warning">Non transmise</span>
-                                    @endif
+                                        @if ($couponCodes !== [])
+                                            <span><strong>Coupons :</strong> <span class="mono">{{ implode(', ', $couponCodes) }}</span></span>
+                                        @endif
+                                        @if ($roundingAdjustment !== null && $roundingAdjustment !== '')
+                                            <span><strong>Écart TCPOS :</strong> <span class="mono">{{ $roundingAdjustment }}</span></span>
+                                        @endif
+                                        @if ($lastOrderLog)
+                                            <span><strong>Log :</strong> {{ \Illuminate\Support\Str::limit($lastOrderLog, 140) }}</span>
+                                        @endif
+                                    </div>
                                 </td>
                             </tr>
                         @empty
@@ -122,6 +152,18 @@
                 </div>
             </div>
         </div>
+        <script>
+            document.addEventListener('click', function (e) {
+                var btn = e.target.closest('[data-order-toggle]');
+                if (!btn) return;
+                var row = document.getElementById('order-debug-' + btn.getAttribute('data-order-toggle'));
+                if (!row) return;
+                var open = row.hidden;
+                row.hidden = !open;
+                btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+                btn.textContent = open ? '▾' : '▸';
+            });
+        </script>
     @endif
 
     {{-- TAB: PRODUCTS --}}
@@ -208,6 +250,18 @@
                 </div>
             </div>
         </div>
+        <script>
+            document.addEventListener('click', function (e) {
+                var btn = e.target.closest('[data-order-toggle]');
+                if (!btn) return;
+                var row = document.getElementById('order-debug-' + btn.getAttribute('data-order-toggle'));
+                if (!row) return;
+                var open = row.hidden;
+                row.hidden = !open;
+                btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+                btn.textContent = open ? '▾' : '▸';
+            });
+        </script>
     @endif
 
     {{-- TAB: CUSTOMERS --}}
@@ -286,5 +340,17 @@
                 </div>
             </div>
         </div>
+        <script>
+            document.addEventListener('click', function (e) {
+                var btn = e.target.closest('[data-order-toggle]');
+                if (!btn) return;
+                var row = document.getElementById('order-debug-' + btn.getAttribute('data-order-toggle'));
+                if (!row) return;
+                var open = row.hidden;
+                row.hidden = !open;
+                btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+                btn.textContent = open ? '▾' : '▸';
+            });
+        </script>
     @endif
 @endsection

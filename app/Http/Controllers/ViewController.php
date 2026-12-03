@@ -199,6 +199,7 @@ class ViewController extends Controller
 
         $orders = collect();
         $ordersError = null;
+        $orderLogsByOrderId = [];
         if ($tab === 'orders') {
             $cacheKey = 'tables_orders_'.md5($orderQuery.'_'.$orderPage);
             if ($request->boolean('refresh')) {
@@ -231,6 +232,31 @@ class ViewController extends Controller
 
             $orders = $orderResult['items'];
             $ordersError = $orderResult['error'];
+
+            if ($orders->isNotEmpty()) {
+                $visibleOrderIds = $orders->pluck('id')->map(fn ($id) => (int) $id)->flip();
+                $recentOrderActivities = Activity::query()
+                    ->orderByDesc('id')
+                    ->limit(300)
+                    ->get();
+
+                foreach ($recentOrderActivities as $activity) {
+                    if (data_get($activity->properties, 'resource') !== 'orders') {
+                        continue;
+                    }
+                    if (! in_array(data_get($activity->properties, 'level'), ['error', 'warning'], true)) {
+                        continue;
+                    }
+                    if (preg_match_all('/#(\d+)\b/', (string) $activity->description, $matches)) {
+                        foreach ($matches[1] as $matchedId) {
+                            $orderId = (int) $matchedId;
+                            if ($visibleOrderIds->has($orderId) && ! isset($orderLogsByOrderId[$orderId])) {
+                                $orderLogsByOrderId[$orderId] = $activity->description;
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         $products = null;
@@ -268,6 +294,7 @@ class ViewController extends Controller
             'tab' => $tab,
             'orders' => $orders,
             'ordersError' => $ordersError,
+            'orderLogsByOrderId' => $orderLogsByOrderId,
             'orderQuery' => $orderQuery,
             'orderPage' => $orderPage,
             'orderPerPage' => $orderPerPage,
