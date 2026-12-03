@@ -94,21 +94,18 @@ class OrderController extends Controller
      */
     public function doesOrderUseVoucher($wooOrder)
     {
-        $codesArray = [];
-        foreach ($wooOrder->coupon_lines as $coupon) {
-            $codesArray[] = data_get($coupon, 'code');
-        }
+        return self::orderUsesVoucher($wooOrder);
+    }
 
-        foreach ($codesArray as $code) {
-            // Un code de bon cadeau est considéré comme tel s'il est purement numérique.
-            // Il peut s'agir :
-            // - D'un ancien bon cadeau au format court (généralement 5 chiffres).
-            // - D'un nouveau bon cadeau au format standard (16 chiffres).
-            // On accepte donc tout code numérique ayant entre 5 et 16 chiffres.
+    /**
+     * Check whether a WooCommerce order contains a numeric voucher coupon (5-16 digits).
+     */
+    public static function orderUsesVoucher($wooOrder): bool
+    {
+        foreach (data_get($wooOrder, 'coupon_lines', []) as $coupon) {
+            $code = (string) data_get($coupon, 'code', '');
             if (preg_match('/^\d{5,16}$/', $code)) {
                 return true;
-            } else {
-                continue;
             }
         }
 
@@ -334,7 +331,9 @@ class OrderController extends Controller
 
                 return 'Error: The order could not be confirmed correctly to TCPOS WOND';
             }
-            $confirmedMessage = 'Order #'.$wooOrder->id.' created in TCPOS WOND. GUID: '.data_get($dataOrder, 'createOrder.data.guid');
+            $confirmedMessage = $type === 'voucher'
+                ? 'Order #'.$wooOrder->id.' saved in TCPOS WOND as voucher (status Commandée, no payment sent — to be closed in POS). GUID: '.data_get($dataOrder, 'createOrder.data.guid')
+                : 'Order #'.$wooOrder->id.' created in TCPOS WOND. GUID: '.data_get($dataOrder, 'createOrder.data.guid');
             activity()->withProperties(['group' => 'sync', 'level' => 'info', 'resource' => 'orders'])->log($confirmedMessage);
             Log::info($confirmedMessage, ['payments' => $requestOrderConfirmData['payments'] ?? null]);
 

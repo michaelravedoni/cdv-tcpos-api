@@ -67,6 +67,7 @@
                                 $tcposOrderId = App\Utilities\AppHelper::getMetadataValueFromKey($order->meta_data ?? [], config('cdv.wc_meta_tcpos_order_id'));
                                 $customerName = trim(data_get($order, 'billing.first_name') . ' ' . data_get($order, 'billing.last_name'));
                                 $isProblem = empty($tcposOrderId) && $order->status === 'processing' && \Carbon\Carbon::parse($order->date_created)->lt(\Carbon\Carbon::now()->subMinutes(60));
+                                $usesVoucher = \App\Http\Controllers\Sync\OrderController::orderUsesVoucher($order);
                             @endphp
                             <tr>
                                 <td class="mono">
@@ -87,6 +88,9 @@
                                 <td>
                                     @if ($tcposOrderId)
                                         <span class="badge badge-success">Synchronisée</span>
+                                        @if ($usesVoucher)
+                                            <div style="font-size:11px;color:var(--text-muted);margin-top:4px;">Bon cadeau : à encaisser en caisse</div>
+                                        @endif
                                     @elseif ($isProblem)
                                         <span class="badge badge-danger">Problème synchro</span>
                                     @elseif ($order->status === 'on-hold')
