@@ -177,47 +177,38 @@ class OrderController extends Controller
      */
     public function createPaymentTcposData($wooOrder, $tcposTotal = null)
     {
-        $totalToPay = $tcposTotal ?? data_get($wooOrder, 'total');
-        $fundsUsed = AppHelper::getMetadataValueFromKey($wooOrder->meta_data, '_funds_used');
-        $mainPaymentAmount = $totalToPay;
-
-        if (! empty($fundsUsed)) {
-            $mainPaymentAmount = $totalToPay - $fundsUsed;
-        }
+        $totalToPay = round((float) ($tcposTotal ?? data_get($wooOrder, 'total')), 2);
+        $fundsUsedRaw = AppHelper::getMetadataValueFromKey($wooOrder->meta_data, '_funds_used');
+        $fundsUsed = ! empty($fundsUsedRaw) ? round((float) $fundsUsedRaw, 2) : 0.0;
+        $mainPaymentAmount = $fundsUsed > 0 ? round($totalToPay - $fundsUsed, 2) : $totalToPay;
 
         $paymentConfig = data_get(config('cdv.payment_methods'), data_get($wooOrder, 'payment_method'));
+        $paymentData = ['payments' => []];
 
-        if (isset($paymentConfig)) {
-            $paymentData = [
-                'payments' => [
-                    [
-                        'paymentType' => data_get($paymentConfig, 'type'),
-                        'paymentNotes' => data_get($paymentConfig, 'note'),
-                        'paymentAmount' => $mainPaymentAmount,
-                    ],
-                ],
-            ];
-        } else {
-            $paymentData = [
-                'payments' => [
-                    [
-                        'paymentType' => 'cash',
-                        'paymentNotes' => 'Non payé. Paiement créé artificiellement pour un test.',
-                        'paymentAmount' => $mainPaymentAmount,
-                    ],
-                ],
-            ];
-            //$paymentData = [];
-            activity()->withProperties(['group' => 'sync', 'level' => 'warning', 'resource' => 'orders'])->log('The order payment #'.$wooOrder->id.' has no payment. A fake one has been created for testing purpose.');
-        }
-        // If funds used (customercard / solde de la carte client), add it as payment
-        if (! empty($fundsUsed)) {
-            $paymentData['payments'][] =
-                [
-                    'paymentType' => 'customercard',
-                    'paymentNotes' => 'Solde client.',
-                    'paymentAmount' => $fundsUsed,
+        if ($fundsUsed <= 0 || $mainPaymentAmount > 0) {
+            if (isset($paymentConfig)) {
+                $paymentData['payments'][] = [
+                    'paymentType' => data_get($paymentConfig, 'type'),
+                    'paymentNotes' => data_get($paymentConfig, 'note'),
+                    'paymentAmount' => $mainPaymentAmount,
                 ];
+            } else {
+                $paymentData['payments'][] = [
+                    'paymentType' => 'cash',
+                    'paymentNotes' => 'Non payé. Paiement créé artificiellement pour un test.',
+                    'paymentAmount' => $mainPaymentAmount,
+                ];
+                activity()->withProperties(['group' => 'sync', 'level' => 'warning', 'resource' => 'orders'])->log('The order payment #'.$wooOrder->id.' has no payment. A fake one has been created for testing purpose.');
+            }
+        }
+
+        // If funds used (customerCard / solde de la carte client), add it as payment
+        if ($fundsUsed > 0) {
+            $paymentData['payments'][] = [
+                'paymentType' => 'customerCard',
+                'paymentNotes' => 'Solde client.',
+                'paymentAmount' => $fundsUsed,
+            ];
 
             activity()->withProperties(['group' => 'sync', 'level' => 'warning', 'resource' => 'orders'])->log('The order #'.$wooOrder->id.' uses customer funds (solde du compte client) for a total of '.$fundsUsed.'. The order has to be controlled.');
         }
@@ -300,11 +291,15 @@ class OrderController extends Controller
 
             // S'il y a une erreur dans la création de la commande
             if ($dataOrderResponse != 'OK') {
-                activity()->withProperties(['group' => 'sync', 'level' => 'error', 'resource' => 'orders'])->log('The order #'.$wooOrder->id.' could not be transmitted correctly to TCPOS WOND. Message: '.data_get($dataOrder, 'createOrder.message'));
+                $message = 'The order #'.$wooOrder->id.' could not be transmitted correctly to TCPOS WOND. Message: '.data_get($dataOrder, 'createOrder.message');
+                activity()->withProperties(['group' => 'sync', 'level' => 'error', 'resource' => 'orders'])->log($message);
+                Log::error($message);
 
                 return 'Error: The order could not be transmitted correctly to TCPOS WOND';
             } else {
-                activity()->withProperties(['group' => 'sync', 'level' => 'info', 'resource' => 'orders'])->log('The order #'.$wooOrder->id.' has been correctly  transmitted to TCPOS WOND. GUID: '.data_get($dataOrder, 'createOrder.data.guid'));
+                $message = 'The order #'.$wooOrder->id.' has been correctly  transmitted to TCPOS WOND. GUID: '.data_get($dataOrder, 'createOrder.data.guid');
+                activity()->withProperties(['group' => 'sync', 'level' => 'info', 'resource' => 'orders'])->log($message);
+                Log::info($message);
             }
 
             // S'il n'y a pas d'erreur dans la création de la commande: confirmer la commande dans TCPOS
@@ -333,11 +328,15 @@ class OrderController extends Controller
 
             // S'il y a une erreur dans la confirmation de la commande
             if ($dataOrderConfirmResponse != 'OK') {
-                activity()->withProperties(['group' => 'sync', 'level' => 'error', 'resource' => 'orders'])->log('Error: The order #'.$wooOrder->id.' could not be confirmed correctly to TCPOS WOND. Message: '.data_get($dataOrderConfirm, 'confirmOrder.message'));
+                $message = 'Error: The order #'.$wooOrder->id.' could not be confirmed correctly to TCPOS WOND. Message: '.data_get($dataOrderConfirm, 'confirmOrder.message');
+                activity()->withProperties(['group' => 'sync', 'level' => 'error', 'resource' => 'orders'])->log($message);
+                Log::error($message, ['guid' => data_get($dataOrder, 'createOrder.data.guid'), 'payments' => $requestOrderConfirmData['payments'] ?? null]);
 
                 return 'Error: The order could not be confirmed correctly to TCPOS WOND';
             }
-            activity()->withProperties(['group' => 'sync', 'level' => 'info', 'resource' => 'orders'])->log('Order #'.$wooOrder->id.' created in TCPOS WOND. GUID: '.data_get($dataOrder, 'createOrder.data.guid'));
+            $confirmedMessage = 'Order #'.$wooOrder->id.' created in TCPOS WOND. GUID: '.data_get($dataOrder, 'createOrder.data.guid');
+            activity()->withProperties(['group' => 'sync', 'level' => 'info', 'resource' => 'orders'])->log($confirmedMessage);
+            Log::info($confirmedMessage, ['payments' => $requestOrderConfirmData['payments'] ?? null]);
 
             // S'il n'y a pas d'une erreur dans la confirmation de la commande : mettons un id sur la commande de Woocommerce
             $wooUpdateOrderData = [
@@ -357,6 +356,7 @@ class OrderController extends Controller
             activity()->withProperties(['group' => 'sync', 'level' => 'job', 'resource' => 'orders'])->log('Order #'.$wooOrder->id.' dispatched to queue');
         } else {
             activity()->withProperties(['group' => 'sync', 'level' => 'error', 'resource' => 'orders'])->log('Token could not be created.');
+            Log::error('Token could not be created for order #'.$wooOrder->id);
         }
     }
 }
